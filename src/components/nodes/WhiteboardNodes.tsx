@@ -298,24 +298,24 @@ export function RouterNode({ data, selected }: NodeProps<WhiteboardNode>) {
 export function NoteNode({ data, selected }: NodeProps<WhiteboardNode>) {
   const d = data as NoteNodeData;
   const colorMap = {
-    amber: 'border-amber-500/40 bg-amber-500/10 text-amber-200 light:text-amber-950',
-    sky: 'border-sky-500/40 bg-sky-500/10',
-    emerald: 'border-emerald-500/40 bg-emerald-500/10',
-    rose: 'border-rose-500/40 bg-rose-500/10',
+    amber: 'border-[#F5D949] bg-[#FFF3A1] text-[#1A1811] dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100',
+    sky: 'border-[#8CD3FF] bg-[#C5EBFF] text-[#0F1E2E] dark:border-sky-500/40 dark:bg-sky-500/15 dark:text-sky-100',
+    emerald: 'border-[#8EE0AA] bg-[#C7F2D4] text-[#0E2417] dark:border-emerald-500/40 dark:bg-emerald-500/15 dark:text-emerald-100',
+    rose: 'border-[#FFA3B1] bg-[#FFD0D6] text-[#2D1016] dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-100',
   };
   return (
     <div
       className={cn(
-        'w-64 rounded-xl border p-3 shadow-sm transition-all',
+        'w-64 rounded-lg border p-3.5 shadow-[0_6px_18px_rgba(5,0,56,0.09)] transition-all',
         colorMap[d.color || 'amber'],
-        selected && 'ring-2 ring-primary/60'
+        selected && 'ring-2 ring-primary/70'
       )}
     >
-      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-foreground">
-        <StickyNote className="h-3.5 w-3.5 text-amber-400" />
+      <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold">
+        <StickyNote className="h-3.5 w-3.5 opacity-75" />
         <span className="truncate">{d.label}</span>
       </div>
-      <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground/85">
+      <p className="whitespace-pre-wrap text-xs leading-relaxed opacity-90">
         {d.text || 'Sticky note...'}
       </p>
     </div>

@@ -71,9 +71,9 @@ export function saveSettings(settings: ProviderSettings): void {
 }
 
 export function loadTheme(): 'dark' | 'light' {
-  if (typeof window === 'undefined') return 'dark';
+  if (typeof window === 'undefined') return 'light';
   const stored = window.localStorage.getItem(THEME_KEY);
-  return stored === 'light' ? 'light' : 'dark';
+  return stored === 'dark' ? 'dark' : 'light';
 }
 
 export function saveTheme(theme: 'dark' | 'light'): void {

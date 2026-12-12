@@ -75,7 +75,7 @@ export function TopToolbar({
   return (
     <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/80 px-3 backdrop-blur">
       <div className="flex items-center gap-2 min-w-0">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-xs">
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FFD02F] text-[#050038] font-bold text-xs shadow-xs">
           AW
         </div>
         <Input

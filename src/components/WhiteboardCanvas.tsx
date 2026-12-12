@@ -104,7 +104,7 @@ export function WhiteboardCanvas({
           variant={BackgroundVariant.Dots}
           gap={20}
           size={1.2}
-          color={theme === 'dark' ? '#334155' : '#cbd5e1'}
+          color={theme === 'dark' ? '#334155' : '#cbd2df'}
         />
         <Controls />
         <MiniMap

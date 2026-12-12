@@ -92,7 +92,7 @@ export default function HomePage() {
   ]);
   const [activeBoardId, setActiveBoardId] = useState<string>('');
   const [settings, setSettings] = useState<ProviderSettings>(DEFAULT_SETTINGS);
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [hydrated, setHydrated] = useState(false);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
