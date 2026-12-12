@@ -47,11 +47,13 @@ export function evaluateRouterCondition(
   }
 }
 
+const NON_EXEC_KINDS = new Set(['note', 'frame', 'shape', 'text']);
+
 export function buildTopologicalOrder(
   nodes: WhiteboardNode[],
   edges: WhiteboardEdge[]
 ): WhiteboardNode[] {
-  const execNodes = nodes.filter((n) => n.data.kind !== 'note');
+  const execNodes = nodes.filter((n) => !NON_EXEC_KINDS.has(n.data.kind));
   const nodeMap = new Map(execNodes.map((n) => [n.id, n]));
   const inDegree = new Map<string, number>();
   const adj = new Map<string, string[]>();

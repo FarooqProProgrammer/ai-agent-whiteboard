@@ -3,14 +3,17 @@
 import React, { useRef } from 'react';
 import {
   Download,
+  ImageDown,
   Moon,
   Play,
   Plus,
+  Redo2,
   RotateCcw,
   Settings,
   Square,
   Sun,
   Trash2,
+  Undo2,
   Upload,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -43,6 +46,11 @@ interface TopToolbarProps {
   onToggleTheme: () => void;
   onExportJson: () => void;
   onImportJson: (jsonText: string) => void;
+  onExportPng: () => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
 export function TopToolbar({
@@ -62,6 +70,11 @@ export function TopToolbar({
   onToggleTheme,
   onExportJson,
   onImportJson,
+  onExportPng,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -164,11 +177,43 @@ export function TopToolbar({
           variant="outline"
           size="icon"
           className="h-8 w-8"
+          onClick={onUndo}
+          disabled={!canUndo}
+          title="Undo (Ctrl+Z)"
+        >
+          <Undo2 className="h-3.5 w-3.5" />
+        </Button>
+
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-8 w-8"
+          onClick={onRedo}
+          disabled={!canRedo}
+          title="Redo (Ctrl+Shift+Z)"
+        >
+          <Redo2 className="h-3.5 w-3.5" />
+        </Button>
+
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-8 w-8"
           onClick={onResetStatus}
           disabled={isRunning}
           title="Reset run status"
         >
           <RotateCcw className="h-3.5 w-3.5" />
+        </Button>
+
+        <Button
+          variant="outline"
+          size="icon"
+          className="h-8 w-8"
+          onClick={onExportPng}
+          title="Export PNG image"
+        >
+          <ImageDown className="h-3.5 w-3.5" />
         </Button>
 
         <Button

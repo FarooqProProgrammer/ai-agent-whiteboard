@@ -18,11 +18,16 @@ import {
 import { Trash2 } from 'lucide-react';
 import type {
   AgentNodeData,
+  AnnotationColor,
   ExecutionLogEntry,
+  FrameNodeData,
   NoteNodeData,
   OutputNodeData,
   RouterNodeData,
   RouterOperator,
+  ShapeNodeData,
+  ShapeVariant,
+  TextNodeData,
   ToolKind,
   ToolNodeData,
   TriggerNodeData,
@@ -282,6 +287,113 @@ export function RightInspector({
                           <SelectItem value="sky">Sky</SelectItem>
                           <SelectItem value="emerald">Emerald</SelectItem>
                           <SelectItem value="rose">Rose</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
+                )}
+
+                {selectedNode.data.kind === 'frame' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Frame Title</Label>
+                      <Input
+                        value={(selectedNode.data as FrameNodeData).title}
+                        onChange={(e) =>
+                          onUpdateNodeData(selectedNode.id, {
+                            title: e.target.value,
+                            label: e.target.value,
+                          })
+                        }
+                        className="h-8 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Color</Label>
+                      <Select
+                        value={(selectedNode.data as FrameNodeData).color || 'slate'}
+                        onValueChange={(v) =>
+                          onUpdateNodeData(selectedNode.id, {
+                            color: v as AnnotationColor,
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="slate">Slate</SelectItem>
+                          <SelectItem value="amber">Yellow</SelectItem>
+                          <SelectItem value="sky">Blue</SelectItem>
+                          <SelectItem value="emerald">Green</SelectItem>
+                          <SelectItem value="rose">Pink</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </>
+                )}
+
+                {selectedNode.data.kind === 'shape' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Shape</Label>
+                      <Select
+                        value={(selectedNode.data as ShapeNodeData).shape}
+                        onValueChange={(v) =>
+                          onUpdateNodeData(selectedNode.id, {
+                            shape: v as ShapeVariant,
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="rectangle">Rectangle</SelectItem>
+                          <SelectItem value="rounded">Rounded Pill</SelectItem>
+                          <SelectItem value="diamond">Diamond</SelectItem>
+                          <SelectItem value="circle">Circle</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Text</Label>
+                      <Textarea
+                        rows={3}
+                        value={(selectedNode.data as ShapeNodeData).text}
+                        onChange={(e) =>
+                          onUpdateNodeData(selectedNode.id, { text: e.target.value })
+                        }
+                        className="text-xs"
+                      />
+                    </div>
+                  </>
+                )}
+
+                {selectedNode.data.kind === 'text' && (
+                  <>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Text</Label>
+                      <Textarea
+                        rows={4}
+                        value={(selectedNode.data as TextNodeData).text}
+                        onChange={(e) =>
+                          onUpdateNodeData(selectedNode.id, { text: e.target.value })
+                        }
+                        className="text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <Label className="text-xs">Size</Label>
+                      <Select
+                        value={(selectedNode.data as TextNodeData).fontSize || 'md'}
+                        onValueChange={(v) =>
+                          onUpdateNodeData(selectedNode.id, {
+                            fontSize: v as 'sm' | 'md' | 'lg',
+                          })
+                        }
+                      >
+                        <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="sm">Small</SelectItem>
+                          <SelectItem value="md">Medium</SelectItem>
+                          <SelectItem value="lg">Large Heading</SelectItem>
                         </SelectContent>
                       </Select>
                     </div>

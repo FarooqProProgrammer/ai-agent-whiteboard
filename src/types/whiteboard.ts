@@ -1,6 +1,18 @@
 import type { Edge, Node } from '@xyflow/react';
 
-export type NodeKind = 'trigger' | 'agent' | 'tool' | 'router' | 'note' | 'output';
+export type NodeKind =
+  | 'trigger'
+  | 'agent'
+  | 'tool'
+  | 'router'
+  | 'note'
+  | 'frame'
+  | 'shape'
+  | 'text'
+  | 'output';
+
+export type AnnotationColor = 'amber' | 'sky' | 'emerald' | 'rose' | 'slate';
+export type ShapeVariant = 'rectangle' | 'rounded' | 'diamond' | 'circle';
 
 export type ExecutionStatus =
   | 'idle'
@@ -71,7 +83,26 @@ export interface RouterNodeData extends BaseNodeData {
 export interface NoteNodeData extends BaseNodeData {
   kind: 'note';
   text: string;
-  color?: 'amber' | 'sky' | 'emerald' | 'rose';
+  color?: AnnotationColor;
+}
+
+export interface FrameNodeData extends BaseNodeData {
+  kind: 'frame';
+  title: string;
+  color?: AnnotationColor;
+}
+
+export interface ShapeNodeData extends BaseNodeData {
+  kind: 'shape';
+  shape: ShapeVariant;
+  text: string;
+  color?: AnnotationColor;
+}
+
+export interface TextNodeData extends BaseNodeData {
+  kind: 'text';
+  text: string;
+  fontSize?: 'sm' | 'md' | 'lg';
 }
 
 export interface OutputNodeData extends BaseNodeData {
@@ -85,10 +116,20 @@ export type WhiteboardNodeData =
   | ToolNodeData
   | RouterNodeData
   | NoteNodeData
+  | FrameNodeData
+  | ShapeNodeData
+  | TextNodeData
   | OutputNodeData;
 
 export type WhiteboardNode = Node<WhiteboardNodeData>;
 export type WhiteboardEdge = Edge<{ active?: boolean; label?: string }>;
+
+export interface FreehandStroke {
+  id: string;
+  points: Array<{ x: number; y: number }>;
+  color: string;
+  width: number;
+}
 
 export interface BoardDocument {
   id: string;
@@ -96,6 +137,7 @@ export interface BoardDocument {
   updatedAt: number;
   nodes: WhiteboardNode[];
   edges: WhiteboardEdge[];
+  strokes?: FreehandStroke[];
 }
 
 export interface ExecutionLogEntry {
