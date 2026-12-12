@@ -2,11 +2,11 @@
 
 import React, { useRef, useState } from 'react';
 import { useViewport } from '@xyflow/react';
-import type { FreehandStroke } from '@/types/whiteboard';
+import type { FreehandStroke, Tool } from '@/types/whiteboard';
 
 interface FreehandLayerProps {
   strokes: FreehandStroke[];
-  activeTool: 'select' | 'pan' | 'pen';
+  activeTool: Tool;
   penColor: string;
   onAddStroke: (stroke: FreehandStroke) => void;
 }

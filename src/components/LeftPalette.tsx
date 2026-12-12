@@ -1,183 +1,148 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
-  Bot,
-  FileOutput,
+  Circle,
+  Diamond,
   Frame,
-  GitBranch,
-  Play,
+  Hand,
+  MousePointer2,
+  Pencil,
+  Redo2,
+  Shapes,
+  Spline,
   Square,
+  SquareRoundCorner,
   StickyNote,
   Type,
-  Wrench,
+  Undo2,
 } from 'lucide-react';
-import type { NodeKind } from '@/types/whiteboard';
+import type { ShapeVariant, Tool } from '@/types/whiteboard';
+import { cn } from '@/lib/utils';
 
 interface LeftPaletteProps {
-  onAddNode: (kind: NodeKind) => void;
+  activeTool: Tool;
+  onChangeTool: (tool: Tool) => void;
+  activeShape: ShapeVariant;
+  onChangeShape: (shape: ShapeVariant) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }
 
-const WORKFLOW_ITEMS: Array<{
-  kind: NodeKind;
+const TOOLS: Array<{
+  tool: Tool;
   label: string;
-  description: string;
-  accent: string;
+  key: string;
   icon: React.ReactNode;
 }> = [
-  {
-    kind: 'trigger',
-    label: 'Trigger',
-    description: 'Starting prompt or input',
-    accent: 'text-emerald-500 bg-emerald-500/10',
-    icon: <Play className="h-4 w-4 text-emerald-500" />,
-  },
-  {
-    kind: 'agent',
-    label: 'AI Agent',
-    description: 'Role-based LLM step',
-    accent: 'text-indigo-500 bg-indigo-500/10',
-    icon: <Bot className="h-4 w-4 text-indigo-500" />,
-  },
-  {
-    kind: 'tool',
-    label: 'Tool',
-    description: 'HTTP, JSON, Markdown, Search',
-    accent: 'text-amber-500 bg-amber-500/10',
-    icon: <Wrench className="h-4 w-4 text-amber-500" />,
-  },
-  {
-    kind: 'router',
-    label: 'Router',
-    description: 'Conditional true / false',
-    accent: 'text-purple-500 bg-purple-500/10',
-    icon: <GitBranch className="h-4 w-4 text-purple-500" />,
-  },
-  {
-    kind: 'output',
-    label: 'Output',
-    description: 'Final synthesized result',
-    accent: 'text-cyan-500 bg-cyan-500/10',
-    icon: <FileOutput className="h-4 w-4 text-cyan-500" />,
-  },
+  { tool: 'select', label: 'Select', key: 'V', icon: <MousePointer2 className="h-[18px] w-[18px]" /> },
+  { tool: 'pan', label: 'Hand', key: 'H', icon: <Hand className="h-[18px] w-[18px]" /> },
+  { tool: 'note', label: 'Sticky note', key: 'N', icon: <StickyNote className="h-[18px] w-[18px]" /> },
+  { tool: 'text', label: 'Text', key: 'T', icon: <Type className="h-[18px] w-[18px]" /> },
+  { tool: 'shape', label: 'Shapes', key: 'S', icon: <Shapes className="h-[18px] w-[18px]" /> },
+  { tool: 'connector', label: 'Connection line', key: 'L', icon: <Spline className="h-[18px] w-[18px]" /> },
+  { tool: 'frame', label: 'Frame', key: 'F', icon: <Frame className="h-[18px] w-[18px]" /> },
+  { tool: 'pen', label: 'Pen', key: 'P', icon: <Pencil className="h-[18px] w-[18px]" /> },
 ];
 
-const MIRO_ITEMS: Array<{
-  kind: NodeKind;
-  label: string;
-  description: string;
-  accent: string;
-  icon: React.ReactNode;
-}> = [
-  {
-    kind: 'note',
-    label: 'Sticky Note',
-    description: 'Double-click to edit',
-    accent: 'text-amber-500 bg-amber-500/15',
-    icon: <StickyNote className="h-4 w-4 text-amber-500" />,
-  },
-  {
-    kind: 'frame',
-    label: 'Frame',
-    description: 'Section container',
-    accent: 'text-primary bg-primary/10',
-    icon: <Frame className="h-4 w-4 text-primary" />,
-  },
-  {
-    kind: 'shape',
-    label: 'Shape',
-    description: 'Rect, pill, diamond, circle',
-    accent: 'text-sky-500 bg-sky-500/10',
-    icon: <Square className="h-4 w-4 text-sky-500" />,
-  },
-  {
-    kind: 'text',
-    label: 'Text',
-    description: 'Canvas heading or label',
-    accent: 'text-foreground bg-muted',
-    icon: <Type className="h-4 w-4 text-foreground" />,
-  },
+const SHAPES: Array<{ shape: ShapeVariant; label: string; icon: React.ReactNode }> = [
+  { shape: 'rectangle', label: 'Rectangle', icon: <Square className="h-5 w-5" /> },
+  { shape: 'rounded', label: 'Rounded rectangle', icon: <SquareRoundCorner className="h-5 w-5" /> },
+  { shape: 'circle', label: 'Circle', icon: <Circle className="h-5 w-5" /> },
+  { shape: 'diamond', label: 'Diamond', icon: <Diamond className="h-5 w-5" /> },
 ];
 
-function PaletteButton({
-  item,
-  onAddNode,
-  onDragStart,
-}: {
-  item: (typeof WORKFLOW_ITEMS)[number];
-  onAddNode: (kind: NodeKind) => void;
-  onDragStart: (e: React.DragEvent, kind: NodeKind) => void;
-}) {
-  return (
-    <button
-      type="button"
-      draggable
-      onDragStart={(e) => onDragStart(e, item.kind)}
-      onClick={() => onAddNode(item.kind)}
-      className="flex w-full items-start gap-2.5 rounded-lg border border-border/70 bg-background/70 p-2 text-left transition-colors hover:border-primary/50 hover:bg-accent/60 cursor-grab active:cursor-grabbing"
-    >
-      <div className={`mt-0.5 rounded-md p-1.5 ${item.accent}`}>{item.icon}</div>
-      <div className="min-w-0">
-        <div className="text-xs font-medium text-foreground">{item.label}</div>
-        <div className="text-[11px] leading-snug text-muted-foreground">
-          {item.description}
-        </div>
-      </div>
-    </button>
-  );
-}
+export function LeftPalette({
+  activeTool,
+  onChangeTool,
+  activeShape,
+  onChangeShape,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+}: LeftPaletteProps) {
+  const [shapeMenuOpen, setShapeMenuOpen] = useState(false);
 
-export function LeftPalette({ onAddNode }: LeftPaletteProps) {
-  const onDragStart = (event: React.DragEvent, kind: NodeKind) => {
-    event.dataTransfer.setData('application/reactflow-kind', kind);
-    event.dataTransfer.effectAllowed = 'move';
+  const handleClick = (tool: Tool) => {
+    if (tool === 'shape') {
+      setShapeMenuOpen((o) => !(o && activeTool === 'shape'));
+    } else {
+      setShapeMenuOpen(false);
+    }
+    onChangeTool(tool);
   };
 
   return (
-    <aside className="flex w-56 shrink-0 flex-col border-r border-border bg-card/80 p-3 overflow-y-auto">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          AI Workflow
-        </h2>
-        <span className="text-[10px] text-muted-foreground">Drag / click</span>
-      </div>
-      <div className="space-y-1.5 mb-4">
-        {WORKFLOW_ITEMS.map((item) => (
-          <PaletteButton
-            key={item.kind}
-            item={item}
-            onAddNode={onAddNode}
-            onDragStart={onDragStart}
-          />
+    <div className="pointer-events-none absolute left-3 top-1/2 z-30 flex -translate-y-1/2 items-start gap-2">
+      <aside className="pointer-events-auto flex flex-col items-center gap-0.5 rounded-xl border border-border bg-card p-1.5 shadow-[0_2px_10px_rgba(5,0,56,0.14)]">
+        {TOOLS.map((item) => (
+          <button
+            key={item.tool}
+            type="button"
+            onClick={() => handleClick(item.tool)}
+            title={`${item.label} (${item.key})`}
+            aria-label={item.label}
+            aria-pressed={activeTool === item.tool}
+            className={cn(
+              'flex h-10 w-10 items-center justify-center rounded-lg text-foreground/80 transition-colors',
+              activeTool === item.tool
+                ? 'bg-primary text-primary-foreground'
+                : 'hover:bg-accent'
+            )}
+          >
+            {item.tool === 'shape'
+              ? SHAPES.find((s) => s.shape === activeShape)?.icon ?? item.icon
+              : item.icon}
+          </button>
         ))}
-      </div>
+        <div className="my-1 h-px w-6 bg-border" />
+        <button
+          type="button"
+          onClick={onUndo}
+          disabled={!canUndo}
+          title="Undo (Ctrl+Z)"
+          aria-label="Undo"
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-foreground/80 hover:bg-accent disabled:opacity-30 disabled:hover:bg-transparent"
+        >
+          <Undo2 className="h-[18px] w-[18px]" />
+        </button>
+        <button
+          type="button"
+          onClick={onRedo}
+          disabled={!canRedo}
+          title="Redo (Ctrl+Shift+Z)"
+          aria-label="Redo"
+          className="flex h-10 w-10 items-center justify-center rounded-lg text-foreground/80 hover:bg-accent disabled:opacity-30 disabled:hover:bg-transparent"
+        >
+          <Redo2 className="h-[18px] w-[18px]" />
+        </button>
+      </aside>
 
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-          Miro Canvas
-        </h2>
-      </div>
-      <div className="space-y-1.5">
-        {MIRO_ITEMS.map((item) => (
-          <PaletteButton
-            key={item.kind}
-            item={item}
-            onAddNode={onAddNode}
-            onDragStart={onDragStart}
-          />
-        ))}
-      </div>
-
-      <div className="mt-auto pt-3">
-        <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5 text-[11px] text-muted-foreground">
-          <p className="font-medium text-foreground/90 mb-1">Shortcuts</p>
-          <ul className="space-y-0.5 list-disc pl-3.5">
-            <li>Double-click notes/shapes to edit</li>
-            <li>Ctrl+Z / Ctrl+Shift+Z Undo/Redo</li>
-            <li>V Select · H Pan · P Pen</li>
-          </ul>
+      {shapeMenuOpen && activeTool === 'shape' && (
+        <div className="pointer-events-auto grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1.5 shadow-[0_2px_10px_rgba(5,0,56,0.14)]">
+          {SHAPES.map((s) => (
+            <button
+              key={s.shape}
+              type="button"
+              title={s.label}
+              aria-label={s.label}
+              onClick={() => {
+                onChangeShape(s.shape);
+                setShapeMenuOpen(false);
+              }}
+              className={cn(
+                'flex h-10 w-10 items-center justify-center rounded-lg hover:bg-accent',
+                activeShape === s.shape && 'bg-accent text-primary'
+              )}
+            >
+              {s.icon}
+            </button>
+          ))}
         </div>
-      </div>
-    </aside>
+      )}
+    </div>
   );
 }

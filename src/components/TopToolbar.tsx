@@ -4,20 +4,16 @@ import React, { useRef } from 'react';
 import {
   Download,
   ImageDown,
+  LayoutTemplate,
   Moon,
-  Play,
+  PanelRight,
   Plus,
-  Redo2,
-  RotateCcw,
   Settings,
-  Square,
+  Sparkles,
   Sun,
   Trash2,
-  Undo2,
   Upload,
 } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -28,6 +24,7 @@ import {
 } from '@/components/ui/select';
 import { BOARD_TEMPLATES } from '@/lib/templates';
 import type { BoardDocument, ProviderSettings } from '@/types/whiteboard';
+import { cn } from '@/lib/utils';
 
 interface TopToolbarProps {
   boards: BoardDocument[];
@@ -36,10 +33,6 @@ interface TopToolbarProps {
   onRenameBoard: (name: string) => void;
   onNewBoardFromTemplate: (templateId: string) => void;
   onDeleteBoard: () => void;
-  isRunning: boolean;
-  onRun: () => void;
-  onStop: () => void;
-  onResetStatus: () => void;
   settings: ProviderSettings;
   onOpenSettings: () => void;
   theme: 'dark' | 'light';
@@ -47,11 +40,14 @@ interface TopToolbarProps {
   onExportJson: () => void;
   onImportJson: (jsonText: string) => void;
   onExportPng: () => void;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
+  agentOpen: boolean;
+  onToggleAgent: () => void;
 }
+
+const card =
+  'pointer-events-auto flex items-center gap-1 rounded-xl border border-border bg-card p-1.5 shadow-[0_2px_10px_rgba(5,0,56,0.14)]';
+const iconBtn =
+  'flex h-9 w-9 items-center justify-center rounded-lg text-foreground/80 transition-colors hover:bg-accent disabled:opacity-30';
 
 export function TopToolbar({
   boards,
@@ -60,10 +56,6 @@ export function TopToolbar({
   onRenameBoard,
   onNewBoardFromTemplate,
   onDeleteBoard,
-  isRunning,
-  onRun,
-  onStop,
-  onResetStatus,
   settings,
   onOpenSettings,
   theme,
@@ -71,36 +63,33 @@ export function TopToolbar({
   onExportJson,
   onImportJson,
   onExportPng,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
+  agentOpen,
+  onToggleAgent,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
-
   const providerLabel =
-    settings.provider === 'demo'
-      ? 'Demo Mode'
-      : settings.provider === 'openai-compatible'
-        ? `OpenAI-Compat (${settings.model})`
-        : `${settings.provider} (${settings.model})`;
+    settings.provider === 'demo' ? 'Demo AI' : settings.model || settings.provider;
 
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-card/80 px-3 backdrop-blur">
-      <div className="flex items-center gap-2 min-w-0">
-        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#FFD02F] text-[#050038] font-bold text-xs shadow-xs">
+    <div className="pointer-events-none absolute inset-x-3 top-3 z-30 flex items-start justify-between gap-3">
+      {/* Top-left: logo, board name, board switcher, templates */}
+      <div className={cn(card, 'min-w-0')}>
+        <div
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#FFD02F] text-xs font-extrabold text-[#050038]"
+          title="AI Whiteboard"
+        >
           AW
         </div>
         <Input
           value={activeBoard.name}
           onChange={(e) => onRenameBoard(e.target.value)}
-          className="h-8 w-44 text-xs font-semibold bg-transparent border-transparent hover:border-border focus:border-border"
+          className="h-9 w-40 border-transparent bg-transparent px-2 text-sm font-semibold shadow-none hover:bg-accent focus:bg-card sm:w-52"
           aria-label="Board name"
         />
-
+        <div className="mx-0.5 h-6 w-px bg-border" />
         <Select value={activeBoard.id} onValueChange={(v) => v && onSelectBoard(v)}>
-          <SelectTrigger className="h-8 w-44 text-xs">
-            <SelectValue placeholder="Switch board" />
+          <SelectTrigger className="h-9 w-32 border-transparent bg-transparent text-xs shadow-none hover:bg-accent">
+            <SelectValue placeholder="Boards" />
           </SelectTrigger>
           <SelectContent>
             {boards.map((b) => (
@@ -110,131 +99,49 @@ export function TopToolbar({
             ))}
           </SelectContent>
         </Select>
-
-        <Select value="" onValueChange={(v) => typeof v === 'string' && v && onNewBoardFromTemplate(v)}>
-          <SelectTrigger className="h-8 w-36 text-xs">
-            <div className="flex items-center gap-1">
-              <Plus className="h-3.5 w-3.5" />
-              <span>Template</span>
+        <Select
+          value=""
+          onValueChange={(v) => typeof v === 'string' && v && onNewBoardFromTemplate(v)}
+        >
+          <SelectTrigger className="h-9 w-[118px] border-transparent bg-transparent text-xs shadow-none hover:bg-accent">
+            <div className="flex items-center gap-1.5">
+              <LayoutTemplate className="h-4 w-4" />
+              <span>Templates</span>
             </div>
           </SelectTrigger>
           <SelectContent>
             {BOARD_TEMPLATES.map((tpl) => (
               <SelectItem key={tpl.id} value={tpl.id} className="text-xs">
+                <Plus className="mr-1 inline h-3 w-3" />
                 {tpl.name}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-
         {boards.length > 1 && (
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-destructive"
+          <button
+            type="button"
+            className={cn(iconBtn, 'hover:text-destructive')}
             onClick={onDeleteBoard}
-            title="Delete current board"
+            title="Delete this board"
+            aria-label="Delete this board"
           >
             <Trash2 className="h-4 w-4" />
-          </Button>
+          </button>
         )}
       </div>
 
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="hidden md:inline-flex"
-          title="Configure LLM Provider"
-        >
-          <Badge variant="outline" className="h-7 cursor-pointer px-2.5 text-xs hover:bg-accent">
-            {providerLabel}
-          </Badge>
+      {/* Top-right: export / import, theme, settings, AI panel */}
+      <div className={card}>
+        <button type="button" className={iconBtn} onClick={onExportPng} title="Export as PNG" aria-label="Export as PNG">
+          <ImageDown className="h-[18px] w-[18px]" />
         </button>
-
-        {isRunning ? (
-          <Button
-            size="sm"
-            variant="destructive"
-            className="h-8 gap-1.5 text-xs"
-            onClick={onStop}
-          >
-            <Square className="h-3.5 w-3.5 fill-current" />
-            Stop
-          </Button>
-        ) : (
-          <Button
-            size="sm"
-            className="h-8 gap-1.5 text-xs"
-            onClick={onRun}
-          >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            Run Workflow
-          </Button>
-        )}
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onUndo}
-          disabled={!canUndo}
-          title="Undo (Ctrl+Z)"
-        >
-          <Undo2 className="h-3.5 w-3.5" />
-        </Button>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onRedo}
-          disabled={!canRedo}
-          title="Redo (Ctrl+Shift+Z)"
-        >
-          <Redo2 className="h-3.5 w-3.5" />
-        </Button>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onResetStatus}
-          disabled={isRunning}
-          title="Reset run status"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-        </Button>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onExportPng}
-          title="Export PNG image"
-        >
-          <ImageDown className="h-3.5 w-3.5" />
-        </Button>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onExportJson}
-          title="Export board JSON"
-        >
-          <Download className="h-3.5 w-3.5" />
-        </Button>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={() => fileInputRef.current?.click()}
-          title="Import board JSON"
-        >
-          <Upload className="h-3.5 w-3.5" />
-        </Button>
+        <button type="button" className={iconBtn} onClick={onExportJson} title="Export board (JSON)" aria-label="Export board">
+          <Download className="h-[18px] w-[18px]" />
+        </button>
+        <button type="button" className={iconBtn} onClick={() => fileInputRef.current?.click()} title="Import board (JSON)" aria-label="Import board">
+          <Upload className="h-[18px] w-[18px]" />
+        </button>
         <input
           ref={fileInputRef}
           type="file"
@@ -247,31 +154,29 @@ export function TopToolbar({
             e.target.value = '';
           }}
         />
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onToggleTheme}
-          title="Toggle Dark / Light theme"
-        >
-          {theme === 'dark' ? (
-            <Sun className="h-3.5 w-3.5" />
-          ) : (
-            <Moon className="h-3.5 w-3.5" />
+        <div className="mx-0.5 h-6 w-px bg-border" />
+        <button type="button" className={iconBtn} onClick={onToggleTheme} title="Toggle light / dark" aria-label="Toggle theme">
+          {theme === 'dark' ? <Sun className="h-[18px] w-[18px]" /> : <Moon className="h-[18px] w-[18px]" />}
+        </button>
+        <button type="button" className={iconBtn} onClick={onOpenSettings} title="AI provider settings" aria-label="AI provider settings">
+          <Settings className="h-[18px] w-[18px]" />
+        </button>
+        <button
+          type="button"
+          onClick={onToggleAgent}
+          title={agentOpen ? 'Hide AI panel' : 'Show AI panel'}
+          className={cn(
+            'ml-0.5 flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors',
+            agentOpen
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-accent text-primary hover:bg-primary hover:text-primary-foreground'
           )}
-        </Button>
-
-        <Button
-          variant="outline"
-          size="icon"
-          className="h-8 w-8"
-          onClick={onOpenSettings}
-          title="Provider Settings"
         >
-          <Settings className="h-3.5 w-3.5" />
-        </Button>
+          <Sparkles className="h-4 w-4" />
+          <span className="hidden sm:inline">{providerLabel}</span>
+          <PanelRight className="h-4 w-4 sm:hidden" />
+        </button>
       </div>
-    </header>
+    </div>
   );
 }

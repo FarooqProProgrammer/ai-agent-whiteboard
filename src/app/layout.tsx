@@ -7,7 +7,9 @@ export const metadata: Metadata = {
     "Infinite visual whiteboard for designing, generating, and running multi-agent AI workflows.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" className="light h-full antialiased">
       <head>

@@ -1,26 +1,9 @@
 import type { Edge, Node } from '@xyflow/react';
 
-export type NodeKind =
-  | 'trigger'
-  | 'agent'
-  | 'tool'
-  | 'router'
-  | 'note'
-  | 'frame'
-  | 'shape'
-  | 'text'
-  | 'output';
+export type NodeKind = 'note' | 'frame' | 'shape' | 'text';
 
 export type AnnotationColor = 'amber' | 'sky' | 'emerald' | 'rose' | 'slate';
 export type ShapeVariant = 'rectangle' | 'rounded' | 'diamond' | 'circle';
-
-export type ExecutionStatus =
-  | 'idle'
-  | 'queued'
-  | 'running'
-  | 'completed'
-  | 'error'
-  | 'skipped';
 
 export type LLMProvider =
   | 'demo'
@@ -28,14 +11,6 @@ export type LLMProvider =
   | 'openai'
   | 'gemini'
   | 'anthropic';
-
-export type ToolKind =
-  | 'http_fetch'
-  | 'json_transform'
-  | 'markdown_format'
-  | 'web_search';
-
-export type RouterOperator = 'contains' | 'regex' | 'min_length' | 'not_empty';
 
 export interface ProviderSettings {
   provider: LLMProvider;
@@ -48,36 +23,6 @@ export interface ProviderSettings {
 export interface BaseNodeData extends Record<string, unknown> {
   kind: NodeKind;
   label: string;
-  status?: ExecutionStatus;
-  output?: string;
-  error?: string;
-  durationMs?: number;
-}
-
-export interface TriggerNodeData extends BaseNodeData {
-  kind: 'trigger';
-  prompt: string;
-}
-
-export interface AgentNodeData extends BaseNodeData {
-  kind: 'agent';
-  role: string;
-  systemPrompt: string;
-  model?: string;
-  temperature?: number;
-}
-
-export interface ToolNodeData extends BaseNodeData {
-  kind: 'tool';
-  toolKind: ToolKind;
-  config: string; // URL for http_fetch, dot-path/template for json_transform, heading for markdown_format, query template for web_search
-}
-
-export interface RouterNodeData extends BaseNodeData {
-  kind: 'router';
-  operator: RouterOperator;
-  value: string;
-  matchedBranch?: 'true' | 'false';
 }
 
 export interface NoteNodeData extends BaseNodeData {
@@ -105,24 +50,14 @@ export interface TextNodeData extends BaseNodeData {
   fontSize?: 'sm' | 'md' | 'lg';
 }
 
-export interface OutputNodeData extends BaseNodeData {
-  kind: 'output';
-  format: 'markdown' | 'plain';
-}
-
 export type WhiteboardNodeData =
-  | TriggerNodeData
-  | AgentNodeData
-  | ToolNodeData
-  | RouterNodeData
   | NoteNodeData
   | FrameNodeData
   | ShapeNodeData
-  | TextNodeData
-  | OutputNodeData;
+  | TextNodeData;
 
 export type WhiteboardNode = Node<WhiteboardNodeData>;
-export type WhiteboardEdge = Edge<{ active?: boolean; label?: string }>;
+export type WhiteboardEdge = Edge<{ label?: string }>;
 
 export interface FreehandStroke {
   id: string;
@@ -140,29 +75,60 @@ export interface BoardDocument {
   strokes?: FreehandStroke[];
 }
 
-export interface ExecutionLogEntry {
+export interface AIChatMessage {
   id: string;
-  timestamp: number;
-  nodeId: string;
-  nodeLabel: string;
-  kind: NodeKind;
-  status: ExecutionStatus;
-  output: string;
-  error?: string;
-  durationMs?: number;
+  role: 'user' | 'assistant';
+  content: string;
+  actionsCount?: number;
 }
 
-export type ExecutionEvent =
-  | { type: 'run-start'; totalNodes: number }
+export type BoardAction =
   | {
-      type: 'node-status';
-      nodeId: string;
-      status: ExecutionStatus;
-      durationMs?: number;
-      error?: string;
-      matchedBranch?: 'true' | 'false';
+      type: 'add_note';
+      label?: string;
+      text: string;
+      color?: AnnotationColor;
+      x?: number;
+      y?: number;
     }
-  | { type: 'node-chunk'; nodeId: string; chunk: string }
-  | { type: 'edge-active'; edgeId: string; active: boolean }
-  | { type: 'run-complete'; durationMs: number }
-  | { type: 'run-error'; error: string };
+  | {
+      type: 'add_frame';
+      title: string;
+      color?: AnnotationColor;
+      x: number;
+      y: number;
+      width?: number;
+      height?: number;
+    }
+  | {
+      type: 'add_shape';
+      id?: string;
+      shape?: ShapeVariant;
+      text: string;
+      color?: AnnotationColor;
+      x: number;
+      y: number;
+    }
+  | {
+      type: 'add_text';
+      text: string;
+      fontSize?: 'sm' | 'md' | 'lg';
+      x: number;
+      y: number;
+    }
+  | {
+      type: 'add_edge';
+      source: string;
+      target: string;
+      label?: string;
+    };
+
+export type Tool =
+  | 'select'
+  | 'pan'
+  | 'note'
+  | 'text'
+  | 'shape'
+  | 'frame'
+  | 'connector'
+  | 'pen';

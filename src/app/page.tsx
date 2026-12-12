@@ -1,45 +1,109 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { addEdge, type Connection, type OnEdgesChange, type OnNodesChange } from '@xyflow/react';
 import { toPng } from 'html-to-image';
 import { TopToolbar } from '@/components/TopToolbar';
 import { LeftPalette } from '@/components/LeftPalette';
 import { WhiteboardCanvas } from '@/components/WhiteboardCanvas';
-import { RightInspector } from '@/components/RightInspector';
+import { RightAgentPanel } from '@/components/RightAgentPanel';
 import { SettingsModal } from '@/components/SettingsModal';
 import { BOARD_TEMPLATES } from '@/lib/templates';
+import { DEFAULT_SIZE, withDefaultSize, withDefaultSizes } from '@/lib/nodeDefaults';
 import { pushHistory, stepRedo, stepUndo, type HistoryState } from '@/lib/history';
 import {
   DEFAULT_SETTINGS, loadActiveBoardId, loadBoards, loadSettings, loadTheme,
   parseImportedBoard, saveActiveBoardId, saveBoards, saveSettings, saveTheme,
 } from '@/lib/storage';
 import type {
-  BoardDocument, ExecutionEvent, ExecutionLogEntry, FreehandStroke, NodeKind,
-  ProviderSettings, WhiteboardEdge, WhiteboardNode, WhiteboardNodeData,
+  AIChatMessage, BoardAction, BoardDocument, FreehandStroke, NodeKind,
+  ProviderSettings, ShapeVariant, Tool, WhiteboardEdge, WhiteboardNode, WhiteboardNodeData,
 } from '@/types/whiteboard';
 
 function createDefaultNodeData(kind: NodeKind): WhiteboardNodeData {
   switch (kind) {
-    case 'trigger':
-      return { kind: 'trigger', label: 'Trigger Prompt', prompt: 'Enter your starting prompt here...', status: 'idle' };
-    case 'agent':
-      return { kind: 'agent', label: 'AI Agent', role: 'Specialist', systemPrompt: 'Analyze the upstream input and provide a structured response.', status: 'idle' };
-    case 'tool':
-      return { kind: 'tool', label: 'Markdown Tool', toolKind: 'markdown_format', config: 'Processed Result', status: 'idle' };
-    case 'router':
-      return { kind: 'router', label: 'Condition Router', operator: 'contains', value: 'API', status: 'idle' };
     case 'note':
-      return { kind: 'note', label: 'Sticky Note', text: 'Double-click to edit sticky note...', color: 'amber' };
+      return { kind: 'note', label: 'Sticky Note', text: '', color: 'amber' };
     case 'frame':
-      return { kind: 'frame', label: 'Section Frame', title: 'Agent Phase', color: 'slate' };
+      return { kind: 'frame', label: 'Frame', title: 'Frame', color: 'slate' };
     case 'shape':
-      return { kind: 'shape', label: 'Shape', shape: 'rectangle', text: 'Double-click', color: 'sky' };
+      return { kind: 'shape', label: 'Shape', shape: 'rectangle', text: '', color: 'slate' };
     case 'text':
-      return { kind: 'text', label: 'Text', text: 'Double-click to type...', fontSize: 'lg' };
-    case 'output':
-      return { kind: 'output', label: 'Final Output', format: 'markdown', status: 'idle' };
+      return { kind: 'text', label: 'Text', text: 'Text', fontSize: 'md' };
   }
+}
+
+function applyBoardActions(
+  board: BoardDocument,
+  actions: BoardAction[]
+): { nodes: WhiteboardNode[]; edges: WhiteboardEdge[] } {
+  const newNodes = [...board.nodes];
+  const newEdges = [...board.edges];
+  const stamp = Date.now();
+
+  actions.forEach((act, idx) => {
+    if (act.type === 'add_note') {
+      newNodes.push({
+        id: `note-ai-${stamp}-${idx}`,
+        type: 'note',
+        position: { x: act.x ?? 120 + idx * 40, y: act.y ?? 120 + idx * 40 },
+        data: {
+          kind: 'note',
+          label: act.label || 'AI Note',
+          text: act.text,
+          color: act.color || 'amber',
+        },
+      });
+    } else if (act.type === 'add_frame') {
+      newNodes.push({
+        id: `frame-ai-${stamp}-${idx}`,
+        type: 'frame',
+        zIndex: -1,
+        position: { x: act.x, y: act.y },
+        style: { width: act.width ?? 360, height: act.height ?? 260 },
+        data: {
+          kind: 'frame',
+          label: act.title,
+          title: act.title,
+          color: act.color || 'slate',
+        },
+      });
+    } else if (act.type === 'add_shape') {
+      newNodes.push({
+        id: act.id || `shape-ai-${stamp}-${idx}`,
+        type: 'shape',
+        position: { x: act.x, y: act.y },
+        data: {
+          kind: 'shape',
+          label: act.text.slice(0, 24),
+          shape: act.shape || 'rectangle',
+          text: act.text,
+          color: act.color || 'sky',
+        },
+      });
+    } else if (act.type === 'add_text') {
+      newNodes.push({
+        id: `text-ai-${stamp}-${idx}`,
+        type: 'text',
+        position: { x: act.x, y: act.y },
+        data: {
+          kind: 'text',
+          label: 'Text',
+          text: act.text,
+          fontSize: act.fontSize || 'lg',
+        },
+      });
+    } else if (act.type === 'add_edge') {
+      newEdges.push({
+        id: `edge-ai-${stamp}-${idx}`,
+        source: act.source,
+        target: act.target,
+        label: act.label,
+      });
+    }
+  });
+
+  return { nodes: newNodes.map(withDefaultSize), edges: newEdges };
 }
 
 export default function HomePage() {
@@ -50,22 +114,21 @@ export default function HomePage() {
   const [hydrated, setHydrated] = useState(false);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
-  const [inspectorTab, setInspectorTab] = useState<'properties' | 'trace'>('properties');
+  const [panelTab, setPanelTab] = useState<'agent' | 'properties'>('agent');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [isRunning, setIsRunning] = useState(false);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [logs, setLogs] = useState<ExecutionLogEntry[]>([]);
-  const [runError, setRunError] = useState<string | null>(null);
-  const [activeTool, setActiveTool] = useState<'select' | 'pan' | 'pen'>('select');
+  const [isThinking, setIsThinking] = useState(false);
+  const [messages, setMessages] = useState<AIChatMessage[]>([]);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const [activeTool, setActiveTool] = useState<Tool>('select');
+  const [activeShape, setActiveShape] = useState<ShapeVariant>('rectangle');
+  const [agentOpen, setAgentOpen] = useState(true);
   const [history, setHistory] = useState<HistoryState>({ past: [], future: [] });
-
-  const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     const loadedBoards = loadBoards();
     const savedActiveId = loadActiveBoardId();
     const validActive = loadedBoards.find((b) => b.id === savedActiveId)?.id ?? loadedBoards[0].id;
-    setBoards(loadedBoards);
+    setBoards(loadedBoards.map((b) => ({ ...b, nodes: withDefaultSizes(b.nodes) })));
     setActiveBoardId(validActive);
     setSettings(loadSettings());
     setTheme(loadTheme());
@@ -140,7 +203,6 @@ export default function HomePage() {
     }));
   }, [activeBoard.edges, activeBoard.nodes, activeBoard.strokes, history, updateActiveBoard]);
 
-  // Global keyboard shortcuts (Undo/Redo, Duplicate, V/H/P tools)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -170,9 +232,15 @@ export default function HomePage() {
         updateActiveBoard((b) => ({ ...b, nodes: [...b.nodes, copy] }), true);
         setSelectedNodeId(copyId);
       } else if (!e.ctrlKey && !e.metaKey) {
-        if (e.key.toLowerCase() === 'v') setActiveTool('select');
-        else if (e.key.toLowerCase() === 'h') setActiveTool('pan');
-        else if (e.key.toLowerCase() === 'p') setActiveTool('pen');
+        const k = e.key.toLowerCase();
+        if (k === 'v' || k === 'escape') setActiveTool('select');
+        else if (k === 'h') setActiveTool('pan');
+        else if (k === 'p') setActiveTool('pen');
+        else if (k === 'n') setActiveTool('note');
+        else if (k === 't') setActiveTool('text');
+        else if (k === 's') setActiveTool('shape');
+        else if (k === 'f') setActiveTool('frame');
+        else if (k === 'l') setActiveTool('connector');
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -196,13 +264,7 @@ export default function HomePage() {
   const handleConnect = useCallback(
     (connection: Connection) => {
       updateActiveBoard(
-        (b) => ({
-          ...b,
-          edges: addEdge(
-            { ...connection, label: connection.sourceHandle || undefined },
-            b.edges
-          ),
-        }),
+        (b) => ({ ...b, edges: addEdge(connection, b.edges) }),
         true
       );
     },
@@ -212,22 +274,25 @@ export default function HomePage() {
   const handleAddNodeAt = useCallback(
     (kind: NodeKind, position?: { x: number; y: number }) => {
       const id = `${kind}-${Date.now()}`;
+      const size = DEFAULT_SIZE[kind];
+      const data = createDefaultNodeData(kind);
+      if (data.kind === 'shape') data.shape = activeShape;
       const newNode: WhiteboardNode = {
         id,
         type: kind,
-        position: position ?? {
-          x: 240 + (activeBoard.nodes.length % 4) * 60,
-          y: 140 + (activeBoard.nodes.length % 4) * 50,
-        },
-        ...(kind === 'frame' ? { zIndex: -1, style: { width: 380, height: 260 } } : {}),
-        data: createDefaultNodeData(kind),
+        // Center the new item on the click point, like Miro.
+        position: position
+          ? { x: position.x - size.width / 2, y: position.y - size.height / 2 }
+          : { x: 240 + (activeBoard.nodes.length % 4) * 60, y: 140 + (activeBoard.nodes.length % 4) * 50 },
+        ...(kind === 'frame' ? { zIndex: -1 } : {}),
+        style: { width: size.width, height: size.height },
+        data,
       };
       updateActiveBoard((b) => ({ ...b, nodes: [...b.nodes, newNode] }), true);
       setSelectedNodeId(id);
-      setInspectorTab('properties');
       setActiveTool('select');
     },
-    [activeBoard.nodes.length, updateActiveBoard]
+    [activeBoard.nodes.length, activeShape, updateActiveBoard]
   );
 
   const handleUpdateNodeData = useCallback(
@@ -286,185 +351,62 @@ export default function HomePage() {
       a.download = `${activeBoard.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`;
       a.click();
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : 'Failed to export PNG.');
+      setBoardError(err instanceof Error ? err.message : 'Failed to export PNG.');
     }
   }, [activeBoard.name, theme]);
 
-  const handleResetStatus = useCallback(() => {
-    setRunError(null);
-    setLogs([]);
-    updateActiveBoard((b) => ({
-      ...b,
-      nodes: b.nodes.map((n) => ({
-        ...n,
-        data: {
-          ...n.data,
-          status: 'idle',
-          output: undefined,
-          error: undefined,
-          durationMs: undefined,
-          ...(n.data.kind === 'router' ? { matchedBranch: undefined } : {}),
-        } as WhiteboardNodeData,
-      })),
-      edges: b.edges.map((e) => ({ ...e, animated: false })),
-    }));
-  }, [updateActiveBoard]);
+  const handleAskAgent = useCallback(
+    async (message: string) => {
+      setIsThinking(true);
+      setBoardError(null);
+      setPanelTab('agent');
+      const userMsg: AIChatMessage = {
+        id: `msg-u-${Date.now()}`,
+        role: 'user',
+        content: message,
+      };
+      setMessages((prev) => [...prev, userMsg]);
 
-  const handleStop = useCallback(() => {
-    abortRef.current?.abort();
-    abortRef.current = null;
-    setIsRunning(false);
-  }, []);
-
-  const handleRun = useCallback(async () => {
-    if (isRunning) return;
-    handleResetStatus();
-    setIsRunning(true);
-    setInspectorTab('trace');
-    const controller = new AbortController();
-    abortRef.current = controller;
-
-    try {
-      const res = await fetch('/api/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          nodes: activeBoard.nodes,
-          edges: activeBoard.edges,
-          settings,
-        }),
-      });
-      if (!res.ok || !res.body) throw new Error(`Failed to start workflow (${res.status})`);
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const parts = buffer.split('\n\n');
-        buffer = parts.pop() || '';
-
-        for (const part of parts) {
-          const line = part.trim();
-          if (!line.startsWith('data:')) continue;
-          const ev = JSON.parse(line.slice(5).trim()) as ExecutionEvent;
-
-          if (ev.type === 'node-status') {
-            updateActiveBoard((b) => ({
-              ...b,
-              nodes: b.nodes.map((n) =>
-                n.id === ev.nodeId
-                  ? {
-                      ...n,
-                      data: {
-                        ...n.data,
-                        status: ev.status,
-                        durationMs: ev.durationMs ?? n.data.durationMs,
-                        error: ev.error,
-                        ...(n.data.kind === 'router' && ev.matchedBranch
-                          ? { matchedBranch: ev.matchedBranch }
-                          : {}),
-                      } as WhiteboardNodeData,
-                    }
-                  : n
-              ),
-            }));
-            const targetNode = activeBoard.nodes.find((n) => n.id === ev.nodeId);
-            setLogs((prev) => {
-              const existingIdx = prev.findIndex((l) => l.nodeId === ev.nodeId);
-              if (existingIdx >= 0) {
-                const updated = [...prev];
-                updated[existingIdx] = {
-                  ...updated[existingIdx],
-                  status: ev.status,
-                  durationMs: ev.durationMs,
-                  error: ev.error,
-                };
-                return updated;
-              }
-              return [
-                ...prev,
-                {
-                  id: `log-${ev.nodeId}`,
-                  timestamp: Date.now(),
-                  nodeId: ev.nodeId,
-                  nodeLabel: targetNode?.data.label ?? ev.nodeId,
-                  kind: targetNode?.data.kind ?? 'agent',
-                  status: ev.status,
-                  output: '',
-                  error: ev.error,
-                  durationMs: ev.durationMs,
-                },
-              ];
-            });
-          } else if (ev.type === 'node-chunk') {
-            updateActiveBoard((b) => ({
-              ...b,
-              nodes: b.nodes.map((n) =>
-                n.id === ev.nodeId
-                  ? {
-                      ...n,
-                      data: {
-                        ...n.data,
-                        output: `${n.data.output ?? ''}${ev.chunk}`,
-                      } as WhiteboardNodeData,
-                    }
-                  : n
-              ),
-            }));
-            setLogs((prev) =>
-              prev.map((l) =>
-                l.nodeId === ev.nodeId ? { ...l, output: `${l.output}${ev.chunk}` } : l
-              )
-            );
-          } else if (ev.type === 'edge-active') {
-            updateActiveBoard((b) => ({
-              ...b,
-              edges: b.edges.map((e) =>
-                e.id === ev.edgeId ? { ...e, animated: ev.active } : e
-              ),
-            }));
-          } else if (ev.type === 'run-error') {
-            setRunError(ev.error);
-          }
-        }
-      }
-    } catch (err) {
-      if ((err as Error).name !== 'AbortError')
-        setRunError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsRunning(false);
-      abortRef.current = null;
-    }
-  }, [activeBoard.edges, activeBoard.nodes, handleResetStatus, isRunning, settings, updateActiveBoard]);
-
-  const handleGenerateBoard = useCallback(
-    async (prompt: string) => {
-      setIsGenerating(true);
-      setRunError(null);
       try {
-        const res = await fetch('/api/generate-board', {
+        const res = await fetch('/api/agent', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ prompt, settings }),
+          body: JSON.stringify({
+            message,
+            nodes: activeBoard.nodes,
+            selectedNodeIds: selectedNodeId ? [selectedNodeId] : [],
+            settings,
+          }),
         });
-        const data = (await res.json()) as { board?: BoardDocument; error?: string };
-        if (!res.ok || !data.board) throw new Error(data.error || 'Failed to generate board.');
-        setBoards((prev) => [...prev, data.board!]);
-        setActiveBoardId(data.board.id);
-        setSelectedNodeId(null);
-        setLogs([]);
-        setHistory({ past: [], future: [] });
+        const data = (await res.json()) as {
+          reply?: string;
+          actions?: BoardAction[];
+          error?: string;
+        };
+        if (!res.ok) throw new Error(data.error || 'AI Agent failed.');
+
+        const actions = data.actions ?? [];
+        if (actions.length > 0) {
+          updateActiveBoard((b) => {
+            const next = applyBoardActions(b, actions);
+            return { ...b, nodes: next.nodes, edges: next.edges };
+          }, true);
+        }
+
+        const aiMsg: AIChatMessage = {
+          id: `msg-a-${Date.now()}`,
+          role: 'assistant',
+          content: data.reply || 'Done.',
+          actionsCount: actions.length,
+        };
+        setMessages((prev) => [...prev, aiMsg]);
       } catch (err) {
-        setRunError(err instanceof Error ? err.message : String(err));
+        setBoardError(err instanceof Error ? err.message : String(err));
       } finally {
-        setIsGenerating(false);
+        setIsThinking(false);
       }
     },
-    [settings]
+    [activeBoard.nodes, selectedNodeId, settings, updateActiveBoard]
   );
 
   const handleNewBoardFromTemplate = useCallback((templateId: string) => {
@@ -474,7 +416,7 @@ export default function HomePage() {
     setBoards((prev) => [...prev, created]);
     setActiveBoardId(created.id);
     setSelectedNodeId(null);
-    setLogs([]);
+    setMessages([]);
     setHistory({ past: [], future: [] });
   }, []);
 
@@ -484,7 +426,7 @@ export default function HomePage() {
     setBoards(remaining);
     setActiveBoardId(remaining[0].id);
     setSelectedNodeId(null);
-    setLogs([]);
+    setMessages([]);
     setHistory({ past: [], future: [] });
   }, [activeBoard.id, boards]);
 
@@ -504,54 +446,17 @@ export default function HomePage() {
       setBoards((prev) => [...prev, imported]);
       setActiveBoardId(imported.id);
       setSelectedNodeId(null);
-      setLogs([]);
-      setRunError(null);
+      setMessages([]);
+      setBoardError(null);
       setHistory({ past: [], future: [] });
     } catch (err) {
-      setRunError(err instanceof Error ? err.message : 'Invalid JSON file.');
+      setBoardError(err instanceof Error ? err.message : 'Invalid JSON file.');
     }
   }, []);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
-      <TopToolbar
-        boards={boards}
-        activeBoard={activeBoard}
-        onSelectBoard={(id) => {
-          setActiveBoardId(id);
-          setSelectedNodeId(null);
-          setLogs([]);
-          setHistory({ past: [], future: [] });
-        }}
-        onRenameBoard={(name) => updateActiveBoard((b) => ({ ...b, name }))}
-        onNewBoardFromTemplate={handleNewBoardFromTemplate}
-        onDeleteBoard={handleDeleteBoard}
-        isRunning={isRunning}
-        onRun={handleRun}
-        onStop={handleStop}
-        onResetStatus={handleResetStatus}
-        settings={settings}
-        onOpenSettings={() => setSettingsOpen(true)}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        onExportJson={handleExportJson}
-        onImportJson={handleImportJson}
-        onExportPng={handleExportPng}
-        canUndo={history.past.length > 0}
-        canRedo={history.future.length > 0}
-        onUndo={handleUndo}
-        onRedo={handleRedo}
-      />
-      {runError && (
-        <div className="flex items-center justify-between bg-destructive/15 px-4 py-1.5 text-xs text-destructive border-b border-destructive/30">
-          <span>{runError}</span>
-          <button type="button" onClick={() => setRunError(null)} className="underline hover:no-underline">
-            Dismiss
-          </button>
-        </div>
-      )}
-      <div className="flex flex-1 overflow-hidden">
-        <LeftPalette onAddNode={(kind) => handleAddNodeAt(kind)} />
+    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+      <main className="relative flex min-w-0 flex-1 flex-col">
         <WhiteboardCanvas
           nodes={activeBoard.nodes}
           edges={activeBoard.edges}
@@ -560,24 +465,66 @@ export default function HomePage() {
           onEdgesChange={handleEdgesChange}
           onConnect={handleConnect}
           onSelectNode={setSelectedNodeId}
-          onDropNewNode={handleAddNodeAt}
+          onPlaceNode={handleAddNodeAt}
           onAddStroke={handleAddStroke}
           onClearStrokes={handleClearStrokes}
           activeTool={activeTool}
           onChangeTool={setActiveTool}
-          onGenerateBoard={handleGenerateBoard}
-          isGenerating={isGenerating}
           theme={theme}
         />
-        <RightInspector
+        <TopToolbar
+          boards={boards}
+          activeBoard={activeBoard}
+          onSelectBoard={(id) => {
+            setActiveBoardId(id);
+            setSelectedNodeId(null);
+            setMessages([]);
+            setHistory({ past: [], future: [] });
+          }}
+          onRenameBoard={(name) => updateActiveBoard((b) => ({ ...b, name }))}
+          onNewBoardFromTemplate={handleNewBoardFromTemplate}
+          onDeleteBoard={handleDeleteBoard}
+          settings={settings}
+          onOpenSettings={() => setSettingsOpen(true)}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          onExportJson={handleExportJson}
+          onImportJson={handleImportJson}
+          onExportPng={handleExportPng}
+          agentOpen={agentOpen}
+          onToggleAgent={() => setAgentOpen((o) => !o)}
+        />
+        <LeftPalette
+          activeTool={activeTool}
+          onChangeTool={setActiveTool}
+          activeShape={activeShape}
+          onChangeShape={setActiveShape}
+          canUndo={history.past.length > 0}
+          canRedo={history.future.length > 0}
+          onUndo={handleUndo}
+          onRedo={handleRedo}
+        />
+        {boardError && (
+          <div className="absolute left-1/2 top-20 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-destructive/30 bg-card px-4 py-2 text-xs text-destructive shadow-lg">
+            <span>{boardError}</span>
+            <button type="button" onClick={() => setBoardError(null)} className="underline hover:no-underline">
+              Dismiss
+            </button>
+          </div>
+        )}
+      </main>
+      {agentOpen && (
+        <RightAgentPanel
           selectedNode={selectedNode}
           onUpdateNodeData={handleUpdateNodeData}
           onDeleteNode={handleDeleteNode}
-          logs={logs}
-          activeTab={inspectorTab}
-          onTabChange={setInspectorTab}
+          messages={messages}
+          isThinking={isThinking}
+          onAskAgent={handleAskAgent}
+          activeTab={panelTab}
+          onTabChange={setPanelTab}
         />
-      </div>
+      )}
       <SettingsModal
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

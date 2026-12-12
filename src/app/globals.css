@@ -128,3 +128,73 @@
     @apply font-sans;
   }
 }
+/* ---------- Whiteboard canvas (Miro-like) ---------- */
+.react-flow {
+  background: #ffffff;
+}
+.dark .react-flow {
+  background: var(--background);
+}
+
+/* Tool cursors */
+.wb-tool-place .react-flow__pane,
+.wb-tool-place .react-flow__node {
+  cursor: crosshair !important;
+}
+.wb-tool-pan .react-flow__pane,
+.wb-tool-pan .react-flow__node {
+  cursor: grab !important;
+}
+.wb-tool-pan .react-flow__pane:active {
+  cursor: grabbing !important;
+}
+
+/* Connection dots: appear on hover / selection, like Miro */
+.wb-handle {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.react-flow__node:hover .wb-handle,
+.react-flow__node.selected .wb-handle,
+.wb-tool-place .wb-handle {
+  opacity: 1;
+}
+
+/* Selection + resize handles */
+.react-flow__resize-control.handle {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: #ffffff;
+  border: 1.5px solid #4262ff;
+}
+.react-flow__resize-control.line {
+  border-color: #4262ff;
+}
+.react-flow__selection {
+  background: rgba(66, 98, 255, 0.08);
+  border: 1px solid #4262ff;
+}
+.react-flow__nodesselection-rect {
+  border: 1px solid #4262ff;
+  background: rgba(66, 98, 255, 0.04);
+}
+
+/* Connectors */
+.react-flow__edge-path {
+  stroke: #4b5563;
+  stroke-width: 2;
+}
+.react-flow__edge.selected .react-flow__edge-path {
+  stroke: #4262ff;
+}
+.react-flow__connection-path {
+  stroke: #4262ff;
+  stroke-width: 2;
+}
+.react-flow__edge-textbg {
+  fill: #ffffff;
+}
+.react-flow__edge-text {
+  font-size: 12px;
+}
