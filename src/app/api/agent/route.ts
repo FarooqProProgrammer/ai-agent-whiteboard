@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { streamAgentResponse } from '@/lib/llm/provider';
+import { getBoundingBox, getNodeSize } from '@/lib/nodeDefaults';
+import { membersOfFrame } from '@/lib/frames';
 import type {
   AnnotationColor,
   BoardAction,
@@ -24,7 +26,12 @@ function summarizeBoardContext(
       const isSel = selectedIds.includes(n.id) ? ' [SELECTED]' : '';
       const d = n.data;
       const body = d.kind === 'frame' ? d.title : d.text;
-      return `- (${d.kind}${isSel}, id=${n.id}, x=${Math.round(n.position.x)}, y=${Math.round(n.position.y)}): ${body}`;
+      const { width, height } = getNodeSize(n);
+      const inside =
+        d.kind === 'frame'
+          ? `, contains=[${membersOfFrame(n, nodes).join(',')}]`
+          : '';
+      return `- (${d.kind}${isSel}, id=${n.id}, x=${Math.round(n.position.x)}, y=${Math.round(n.position.y)}, w=${Math.round(width)}, h=${Math.round(height)}${inside}): ${body}`;
     })
     .join('\n');
 }
@@ -38,6 +45,145 @@ function runDemoAgent(
   const maxX = nodes.reduce((acc, n) => Math.max(acc, n.position.x), 80);
   const startX = nodes.length === 0 ? 100 : maxX + 300;
   const colors: AnnotationColor[] = ['amber', 'sky', 'emerald', 'rose'];
+  const selected = nodes.filter((n) => selectedIds.includes(n.id));
+  const selBox = getBoundingBox(selected);
+
+  // --- Frame-scoped edits: exactly one frame selected ---
+  const selFrame = selected.length === 1 && selected[0].data.kind === 'frame' ? selected[0] : null;
+  if (selFrame) {
+    const fsize = getNodeSize(selFrame);
+    const memberNodes = membersOfFrame(selFrame, nodes)
+      .map((id) => nodes.find((n) => n.id === id))
+      .filter((n): n is WhiteboardNode => Boolean(n));
+    const cols = Math.max(1, Math.floor((fsize.width - 30) / 230));
+    const slot = (i: number) => ({
+      x: selFrame.position.x + 30 + (i % cols) * 230,
+      y: selFrame.position.y + 50 + Math.floor(i / cols) * 230,
+    });
+    const neededHeight = (count: number) => Math.ceil(count / cols) * 230 + 80;
+    const frameTitle = selFrame.data.kind === 'frame' ? selFrame.data.title : 'Frame';
+
+    if (lower.includes('rename') || lower.includes('title')) {
+      const words = memberNodes
+        .map((n) => (n.data.kind === 'frame' ? '' : n.data.text || ''))
+        .join(' ')
+        .split(/\s+/)
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(' ');
+      return {
+        reply: `I renamed the frame to "${words || 'Untitled ideas'}" based on what is inside it.`,
+        actions: [{ type: 'update_node', id: selFrame.id, title: words || 'Untitled ideas' }],
+      };
+    }
+    if (lower.includes('fill') || lower.includes('add ')) {
+      const base = memberNodes.length;
+      const topics = [
+        `Idea for "${frameTitle}": start with the smallest useful version.`,
+        `Question: who benefits most from "${frameTitle}"?`,
+        `Next step: pick one owner and a date for "${frameTitle}".`,
+      ];
+      return {
+        reply: 'I added 3 new notes inside the frame and grew it to fit.',
+        actions: [
+          ...topics.map((text, i) => ({
+            type: 'add_note' as const,
+            label: `Idea ${i + 1}`,
+            text,
+            color: colors[(i + 1) % colors.length],
+            ...slot(base + i),
+          })),
+          {
+            type: 'update_node',
+            id: selFrame.id,
+            height: Math.max(fsize.height, neededHeight(base + topics.length)),
+          },
+        ],
+      };
+    }
+    if (lower.includes('tidy') || lower.includes('arrange') || lower.includes('organize')) {
+      if (memberNodes.length === 0) {
+        return { reply: 'This frame is empty, so there is nothing to tidy yet.', actions: [] };
+      }
+      return {
+        reply: `I arranged ${memberNodes.length} item${memberNodes.length === 1 ? '' : 's'} in a neat grid inside the frame.`,
+        actions: [
+          ...memberNodes.map((n, i) => ({ type: 'update_node' as const, id: n.id, ...slot(i) })),
+          {
+            type: 'update_node',
+            id: selFrame.id,
+            height: Math.max(fsize.height, neededHeight(memberNodes.length)),
+          },
+        ],
+      };
+    }
+    if (lower.includes('recolor') || lower.includes('color')) {
+      const order: AnnotationColor[] = ['sky', 'emerald', 'rose', 'amber', 'slate'];
+      const current = selFrame.data.kind === 'frame' ? selFrame.data.color : undefined;
+      const next = order[(order.indexOf(current ?? 'slate') + 1) % order.length];
+      return {
+        reply: `I changed the frame color to ${next}.`,
+        actions: [{ type: 'update_node', id: selFrame.id, color: next }],
+      };
+    }
+  }
+
+  // --- Selection-aware actions (used by the on-canvas AI bar) ---
+  if (selected.length > 0 && selBox) {
+    const snippet = (n: WhiteboardNode) => {
+      const d = n.data;
+      const t = d.kind === 'frame' ? d.title : d.text;
+      return (t || '').trim().slice(0, 50);
+    };
+    if (lower.includes('cluster') || lower.includes('group')) {
+      return {
+        reply: `I grouped the ${selected.length} selected item${selected.length === 1 ? '' : 's'} into a new frame.`,
+        actions: [
+          {
+            type: 'group_into_frame',
+            title: 'Grouped ideas',
+            nodeIds: selected.map((n) => n.id),
+            color: 'sky',
+          },
+        ],
+      };
+    }
+    if (lower.includes('expand')) {
+      const base = selected.map(snippet).filter(Boolean)[0] || 'this idea';
+      const ideas = [
+        `What if: push "${base}" further for a bolder version.`,
+        `Dependency: what must be true for "${base}" to work?`,
+        `Test: a one-day experiment to validate "${base}".`,
+      ];
+      return {
+        reply: `I added 3 related ideas to the right of your selection.`,
+        actions: ideas.map((text, idx) => ({
+          type: 'add_note' as const,
+          label: `Expand ${idx + 1}`,
+          text,
+          color: colors[(idx + 1) % colors.length],
+          x: selBox.maxX + 60,
+          y: selBox.minY + idx * 220,
+        })),
+      };
+    }
+    if (lower.includes('summar')) {
+      const parts = selected.map(snippet).filter(Boolean);
+      return {
+        reply: `I summarized ${selected.length} selected item${selected.length === 1 ? '' : 's'} into one sticky note.`,
+        actions: [
+          {
+            type: 'add_note',
+            label: 'AI Summary',
+            text: parts.length ? `Summary: ${parts.join(' · ')}` : 'Summary of the selection.',
+            color: 'rose',
+            x: selBox.maxX + 60,
+            y: selBox.minY,
+          },
+        ],
+      };
+    }
+  }
 
   if (lower.includes('cluster') || lower.includes('group') || lower.includes('frame')) {
     return {
@@ -199,6 +345,10 @@ export async function POST(req: NextRequest) {
       '- {"type":"add_shape","id"?:string,"shape"?:"rectangle"|"rounded"|"diamond"|"circle","text":string,"color"?:"amber"|"sky"|"emerald"|"rose"|"slate","x":number,"y":number}',
       '- {"type":"add_text","text":string,"fontSize"?:"sm"|"md"|"lg","x":number,"y":number}',
       '- {"type":"add_edge","source":string,"target":string,"label"?:string}',
+      '- {"type":"update_node","id":string,"title"?:string (frames),"text"?:string,"color"?:"amber"|"sky"|"emerald"|"rose"|"slate","shape"?:string,"x"?:number,"y"?:number,"width"?:number,"height"?:number} (edits ANY existing item by id: rename/recolor/resize/move a frame, rewrite or move a note)',
+      'Each frame lists contains=[ids] of the items inside it. To edit a frame use update_node with its id. New items meant for a frame must be placed INSIDE its rectangle (x..x+w, y..y+h); if they do not fit, also update_node the frame\'s width/height.',
+      '- {"type":"group_into_frame","title":string,"nodeIds":string[],"color"?:"amber"|"sky"|"emerald"|"rose"|"slate"} (wraps existing items by id in a new frame)',
+      'Items marked [SELECTED] are the current selection. When the user says "selected", "these" or "this", act on those items and use their ids; place any new items next to them rather than at the far right.',
       `Place new items starting around x=${suggestedX}, y=100 so they do not overlap existing items.`,
     ].join('\n');
 

@@ -23,3 +23,28 @@ export function withDefaultSize(node: WhiteboardNode): WhiteboardNode {
 export function withDefaultSizes(nodes: WhiteboardNode[]): WhiteboardNode[] {
   return nodes.map(withDefaultSize);
 }
+
+/** Best-known on-canvas size of a node (measured > explicit style > kind default). */
+export function getNodeSize(node: WhiteboardNode): { width: number; height: number } {
+  const fallback = DEFAULT_SIZE[node.data.kind];
+  const w = node.measured?.width ?? node.width ?? Number(node.style?.width);
+  const h = node.measured?.height ?? node.height ?? Number(node.style?.height);
+  return {
+    width: Number.isFinite(w) && w > 0 ? w : fallback.width,
+    height: Number.isFinite(h) && h > 0 ? h : fallback.height,
+  };
+}
+
+/** Bounding box (flow coords) of a set of nodes, or null when empty. */
+export function getBoundingBox(nodes: WhiteboardNode[]) {
+  if (nodes.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of nodes) {
+    const { width, height } = getNodeSize(n);
+    minX = Math.min(minX, n.position.x);
+    minY = Math.min(minY, n.position.y);
+    maxX = Math.max(maxX, n.position.x + width);
+    maxY = Math.max(maxY, n.position.y + height);
+  }
+  return { minX, minY, maxX, maxY };
+}

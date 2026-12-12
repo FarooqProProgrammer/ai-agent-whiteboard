@@ -198,3 +198,15 @@
 .react-flow__edge-text {
   font-size: 12px;
 }
+
+/* Presentation mode: read-only, no hover chrome */
+.wb-presenting .react-flow__node,
+.wb-presenting .react-flow__edge {
+  pointer-events: none !important;
+}
+.wb-presenting .react-flow__pane {
+  cursor: default !important;
+}
+.wb-presenting .wb-handle {
+  display: none;
+}

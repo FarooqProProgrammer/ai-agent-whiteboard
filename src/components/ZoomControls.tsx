@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Panel, useReactFlow, useViewport } from '@xyflow/react';
 import { Maximize, Minus, Plus } from 'lucide-react';
 
@@ -10,6 +10,20 @@ const btn =
 export function ZoomControls() {
   const { zoomIn, zoomOut, zoomTo, fitView } = useReactFlow();
   const { zoom } = useViewport();
+
+  // Shift+1 = fit board to screen (ignored while typing)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (e.shiftKey && e.code === 'Digit1' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        fitView({ duration: 250, padding: 0.2 });
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [fitView]);
 
   return (
     <Panel position="bottom-left" className="!m-3">

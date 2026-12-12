@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -18,6 +18,10 @@ import { Eraser } from 'lucide-react';
 import { whiteboardNodeTypes } from './nodes/WhiteboardNodes';
 import { FreehandLayer } from './FreehandLayer';
 import { ZoomControls } from './ZoomControls';
+import { whiteboardEdgeTypes } from './LabeledEdge';
+import { SelectionAIBar } from './SelectionAIBar';
+import { PresentationController } from './PresentationController';
+import { getSlides } from '@/lib/presentation';
 import type {
   FreehandStroke,
   NodeKind,
@@ -34,7 +38,9 @@ interface WhiteboardCanvasProps {
   onNodesChange: OnNodesChange<WhiteboardNode>;
   onEdgesChange: OnEdgesChange<WhiteboardEdge>;
   onConnect: (connection: Connection) => void;
-  onSelectNode: (nodeId: string | null) => void;
+  onSelectionChange: (nodeIds: string[]) => void;
+  onAskAgent: (message: string) => Promise<void>;
+  isThinking: boolean;
   /** Called when a placement tool is used on empty canvas (click). Position is in flow coords. */
   onPlaceNode: (kind: NodeKind, position: { x: number; y: number }) => void;
   onAddStroke: (stroke: FreehandStroke) => void;
@@ -42,6 +48,8 @@ interface WhiteboardCanvasProps {
   activeTool: Tool;
   onChangeTool: (tool: Tool) => void;
   theme: 'dark' | 'light';
+  presenting: boolean;
+  onExitPresentation: () => void;
 }
 
 const PEN_COLORS = ['#1A1A1F', '#4262FF', '#E11D48', '#16A34A', '#F59E0B'];
@@ -70,13 +78,17 @@ export function WhiteboardCanvas({
   onNodesChange,
   onEdgesChange,
   onConnect,
-  onSelectNode,
+  onSelectionChange,
+  onAskAgent,
+  isThinking,
   onPlaceNode,
   onAddStroke,
   onClearStrokes,
   activeTool,
   onChangeTool,
   theme,
+  presenting,
+  onExitPresentation,
 }: WhiteboardCanvasProps) {
   const [rfInstance, setRfInstance] =
     useState<ReactFlowInstance<WhiteboardNode, WhiteboardEdge> | null>(null);
@@ -85,6 +97,11 @@ export function WhiteboardCanvas({
   // Leaving the connector tool cancels a half-made connection.
   const pendingSource = activeTool === 'connector' ? pendingRaw : null;
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const lastSelectionRef = useRef('');
+  const selectedCount = nodes.filter((n) => n.selected).length;
+  const frameSelected =
+    selectedCount === 1 && nodes.some((n) => n.selected && n.data.kind === 'frame');
+  const slides = useMemo(() => (presenting ? getSlides(nodes) : []), [presenting, nodes]);
 
   const handlePaneClick = useCallback(
     (event: React.MouseEvent) => {
@@ -134,6 +151,7 @@ export function WhiteboardCanvas({
       className={cn(
         'relative h-full flex-1',
         placing && 'wb-tool-place',
+        presenting && 'wb-presenting',
         activeTool === 'pan' && 'wb-tool-pan'
       )}
     >
@@ -141,25 +159,34 @@ export function WhiteboardCanvas({
         nodes={nodes}
         edges={edges}
         nodeTypes={whiteboardNodeTypes}
+        edgeTypes={whiteboardEdgeTypes}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onInit={setRfInstance}
         onPaneClick={handlePaneClick}
         onNodeClick={handleNodeClick}
-        onSelectionChange={({ nodes: selected }) =>
-          onSelectNode(selected[0]?.id ?? null)
-        }
+        onSelectionChange={({ nodes: selected }) => {
+          const ids = selected.map((n) => n.id);
+          const key = ids.join('|');
+          if (key === lastSelectionRef.current) return; // avoid re-render loops
+          lastSelectionRef.current = key;
+          onSelectionChange(ids);
+        }}
         connectionMode={ConnectionMode.Loose}
-        panOnDrag={activeTool === 'pan' ? true : [1, 2]}
-        selectionOnDrag={activeTool === 'select'}
-        nodesDraggable={activeTool === 'select' || activeTool === 'pan'}
+        panOnDrag={presenting ? false : activeTool === 'pan' ? true : [1, 2]}
+        selectionOnDrag={!presenting && activeTool === 'select'}
+        nodesDraggable={!presenting && (activeTool === 'select' || activeTool === 'pan')}
+        nodesConnectable={!presenting}
+        elementsSelectable={!presenting}
+        zoomOnScroll={!presenting}
+        zoomOnPinch={!presenting}
         zoomOnDoubleClick={false}
         minZoom={0.1}
         maxZoom={4}
         fitView
         fitViewOptions={{ padding: 0.25 }}
-        deleteKeyCode={['Backspace', 'Delete']}
+        deleteKeyCode={presenting ? null : ['Backspace', 'Delete']}
         defaultEdgeOptions={{
           type: 'smoothstep',
           style: { strokeWidth: 2 },
@@ -173,13 +200,19 @@ export function WhiteboardCanvas({
           size={1.4}
           color={theme === 'dark' ? '#3a3f4b' : '#d3d7e0'}
         />
-        <ZoomControls />
-        <MiniMap
-          pannable
-          zoomable
-          position="bottom-right"
-          className="!rounded-xl !border !border-border !bg-card !shadow-[0_2px_10px_rgba(5,0,56,0.14)]"
-        />
+        {presenting ? (
+          <PresentationController slides={slides} onExit={onExitPresentation} />
+        ) : (
+          <>
+            <ZoomControls />
+            <MiniMap
+              pannable
+              zoomable
+              position="bottom-right"
+              className="!rounded-xl !border !border-border !bg-card !shadow-[0_2px_10px_rgba(5,0,56,0.14)]"
+            />
+          </>
+        )}
         <FreehandLayer
           strokes={strokes}
           activeTool={activeTool}
@@ -189,7 +222,7 @@ export function WhiteboardCanvas({
       </ReactFlow>
 
       {/* Pen options, shown beneath the top bar only while the pen is active */}
-      {activeTool === 'pen' && (
+      {!presenting && activeTool === 'pen' && (
         <div className="absolute left-1/2 top-16 z-30 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 shadow-[0_2px_10px_rgba(5,0,56,0.14)]">
           {PEN_COLORS.map((c) => (
             <button
@@ -219,7 +252,16 @@ export function WhiteboardCanvas({
         </div>
       )}
 
-      {hint && (
+      {!presenting && selectedCount > 0 && activeTool === 'select' && (
+        <SelectionAIBar
+          count={selectedCount}
+          frameMode={frameSelected}
+          isThinking={isThinking}
+          onAsk={(prompt) => void onAskAgent(prompt)}
+        />
+      )}
+
+      {!presenting && hint && (
         <div className="pointer-events-none absolute bottom-5 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[#1A1A1F] px-4 py-1.5 text-xs font-medium text-white shadow-lg">
           {hint}
         </div>

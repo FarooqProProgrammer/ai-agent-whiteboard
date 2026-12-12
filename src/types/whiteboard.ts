@@ -117,6 +117,24 @@ export type BoardAction =
       y: number;
     }
   | {
+      type: 'update_node';
+      id: string;
+      title?: string;
+      text?: string;
+      color?: AnnotationColor;
+      shape?: ShapeVariant;
+      x?: number;
+      y?: number;
+      width?: number;
+      height?: number;
+    }
+  | {
+      type: 'group_into_frame';
+      title: string;
+      nodeIds: string[];
+      color?: AnnotationColor;
+    }
+  | {
       type: 'add_edge';
       source: string;
       target: string;

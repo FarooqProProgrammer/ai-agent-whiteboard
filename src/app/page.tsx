@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { addEdge, type Connection, type OnEdgesChange, type OnNodesChange } from '@xyflow/react';
 import { toPng } from 'html-to-image';
 import { TopToolbar } from '@/components/TopToolbar';
@@ -9,10 +10,13 @@ import { WhiteboardCanvas } from '@/components/WhiteboardCanvas';
 import { RightAgentPanel } from '@/components/RightAgentPanel';
 import { SettingsModal } from '@/components/SettingsModal';
 import { BOARD_TEMPLATES } from '@/lib/templates';
-import { DEFAULT_SIZE, withDefaultSize, withDefaultSizes } from '@/lib/nodeDefaults';
+import { membersOfFrame, nudgeWithFrames } from '@/lib/frames';
+import { applyUpdateNode } from '@/lib/nodeUpdates';
+import { copySelection, pasteClipboard, selectAll, type ClipboardData } from '@/lib/clipboard';
+import { DEFAULT_SIZE, getBoundingBox, withDefaultSize, withDefaultSizes } from '@/lib/nodeDefaults';
 import { pushHistory, stepRedo, stepUndo, type HistoryState } from '@/lib/history';
 import {
-  DEFAULT_SETTINGS, loadActiveBoardId, loadBoards, loadSettings, loadTheme,
+  loadActiveBoardId, loadBoards, loadSettings, loadTheme,
   parseImportedBoard, saveActiveBoardId, saveBoards, saveSettings, saveTheme,
 } from '@/lib/storage';
 import type {
@@ -37,7 +41,7 @@ function applyBoardActions(
   board: BoardDocument,
   actions: BoardAction[]
 ): { nodes: WhiteboardNode[]; edges: WhiteboardEdge[] } {
-  const newNodes = [...board.nodes];
+  let newNodes = [...board.nodes];
   const newEdges = [...board.edges];
   const stamp = Date.now();
 
@@ -93,6 +97,24 @@ function applyBoardActions(
           fontSize: act.fontSize || 'lg',
         },
       });
+    } else if (act.type === 'update_node') {
+      newNodes = applyUpdateNode(newNodes, act); // unknown ids are ignored
+    } else if (act.type === 'group_into_frame') {
+      const members = newNodes.filter((n) => act.nodeIds.includes(n.id) && n.data.kind !== 'frame');
+      const box = getBoundingBox(members);
+      if (!box) return;
+      const pad = 40;
+      newNodes.push({
+        id: `frame-ai-${stamp}-${idx}`,
+        type: 'frame',
+        zIndex: -1,
+        position: { x: box.minX - pad, y: box.minY - pad - 20 },
+        style: {
+          width: box.maxX - box.minX + pad * 2,
+          height: box.maxY - box.minY + pad * 2 + 20,
+        },
+        data: { kind: 'frame', label: act.title, title: act.title, color: act.color || 'slate' },
+      });
     } else if (act.type === 'add_edge') {
       newEdges.push({
         id: `edge-ai-${stamp}-${idx}`,
@@ -106,14 +128,22 @@ function applyBoardActions(
   return { nodes: newNodes.map(withDefaultSize), edges: newEdges };
 }
 
-export default function HomePage() {
-  const [boards, setBoards] = useState<BoardDocument[]>(() => [BOARD_TEMPLATES[0].board()]);
-  const [activeBoardId, setActiveBoardId] = useState<string>('');
-  const [settings, setSettings] = useState<ProviderSettings>(DEFAULT_SETTINGS);
-  const [theme, setTheme] = useState<'dark' | 'light'>('light');
-  const [hydrated, setHydrated] = useState(false);
+function HomeInner() {
+  // Client-only component (see dynamic import below), so localStorage can be read lazily.
+  const [boards, setBoards] = useState<BoardDocument[]>(() =>
+    loadBoards().map((b) => ({ ...b, nodes: withDefaultSizes(b.nodes) }))
+  );
+  const [activeBoardId, setActiveBoardId] = useState<string>(() => {
+    const saved = loadActiveBoardId();
+    const first = loadBoards();
+    return first.find((b) => b.id === saved)?.id ?? first[0].id;
+  });
+  const [settings, setSettings] = useState<ProviderSettings>(() => loadSettings());
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => loadTheme());
+  const hydrated = true;
 
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const selectedNodeId = selectedIds[0] ?? null;
   const [panelTab, setPanelTab] = useState<'agent' | 'properties'>('agent');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
@@ -122,18 +152,8 @@ export default function HomePage() {
   const [activeTool, setActiveTool] = useState<Tool>('select');
   const [activeShape, setActiveShape] = useState<ShapeVariant>('rectangle');
   const [agentOpen, setAgentOpen] = useState(true);
+  const [presenting, setPresenting] = useState(false);
   const [history, setHistory] = useState<HistoryState>({ past: [], future: [] });
-
-  useEffect(() => {
-    const loadedBoards = loadBoards();
-    const savedActiveId = loadActiveBoardId();
-    const validActive = loadedBoards.find((b) => b.id === savedActiveId)?.id ?? loadedBoards[0].id;
-    setBoards(loadedBoards.map((b) => ({ ...b, nodes: withDefaultSizes(b.nodes) })));
-    setActiveBoardId(validActive);
-    setSettings(loadSettings());
-    setTheme(loadTheme());
-    setHydrated(true);
-  }, []);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -147,6 +167,23 @@ export default function HomePage() {
 
   const activeBoard = useMemo(() => boards.find((b) => b.id === activeBoardId) ?? boards[0], [boards, activeBoardId]);
   const selectedNode = useMemo(() => activeBoard.nodes.find((n) => n.id === selectedNodeId) ?? null, [activeBoard.nodes, selectedNodeId]);
+
+  const boardRef = useRef(activeBoard);
+  useEffect(() => {
+    boardRef.current = activeBoard;
+  }, [activeBoard]);
+
+  const recordHistory = useCallback(() => {
+    const b = boardRef.current;
+    setHistory((h) =>
+      pushHistory(h, { nodes: b.nodes, edges: b.edges, strokes: b.strokes ?? [] })
+    );
+  }, []);
+
+  // Tracks in-progress gestures so one drag / resize / edit burst = one undo step.
+  const gestureRef = useRef({ dragging: false, resizing: false, editId: '', editAt: 0, nudgeAt: 0, members: {} as Record<string, string[]> });
+  const clipboardRef = useRef<ClipboardData | null>(null);
+  const pasteCountRef = useRef(0);
 
   const updateActiveBoard = useCallback(
     (updater: (board: BoardDocument) => BoardDocument, recordHistory = false) => {
@@ -203,8 +240,35 @@ export default function HomePage() {
     }));
   }, [activeBoard.edges, activeBoard.nodes, activeBoard.strokes, history, updateActiveBoard]);
 
+  const startPresentation = useCallback(() => {
+    setActiveTool('select');
+    setSelectedIds([]);
+    updateActiveBoard((b) => ({
+      ...b,
+      nodes: b.nodes.map((n) => (n.selected ? { ...n, selected: false } : n)),
+    }));
+    setPresenting(true);
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  }, [updateActiveBoard]);
+
+  const exitPresentation = useCallback(() => {
+    setPresenting(false);
+    if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+  }, []);
+
+  // Leaving browser fullscreen (e.g. Esc) also ends the presentation.
+  useEffect(() => {
+    if (!presenting) return;
+    const onFs = () => {
+      if (!document.fullscreenElement) setPresenting(false);
+    };
+    document.addEventListener('fullscreenchange', onFs);
+    return () => document.removeEventListener('fullscreenchange', onFs);
+  }, [presenting]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (presenting) return; // presentation controller owns the keyboard
       const target = e.target as HTMLElement | null;
       const isTyping =
         target &&
@@ -230,9 +294,43 @@ export default function HomePage() {
           selected: true,
         };
         updateActiveBoard((b) => ({ ...b, nodes: [...b.nodes, copy] }), true);
-        setSelectedNodeId(copyId);
+        setSelectedIds([copyId]);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        updateActiveBoard((b) => ({ ...b, nodes: selectAll(b.nodes) }));
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+        const b = boardRef.current;
+        const clip = copySelection(b.nodes, b.edges);
+        if (clip) {
+          clipboardRef.current = clip;
+          pasteCountRef.current = 0;
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
+        if (!clipboardRef.current) return;
+        e.preventDefault();
+        pasteCountRef.current += 1;
+        const pasted = pasteClipboard(clipboardRef.current, 32 * pasteCountRef.current, Date.now());
+        recordHistory();
+        updateActiveBoard((b) => ({
+          ...b,
+          nodes: [...b.nodes.map((n) => ({ ...n, selected: false })), ...pasted.nodes],
+          edges: [...b.edges, ...pasted.edges],
+        }));
+        setSelectedIds(pasted.nodes.map((n) => n.id));
       } else if (!e.ctrlKey && !e.metaKey) {
         const k = e.key.toLowerCase();
+        const arrow = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+        if (arrow) {
+          if (!boardRef.current.nodes.some((n) => n.selected)) return;
+          e.preventDefault();
+          const step = e.shiftKey ? 10 : 1;
+          const g = gestureRef.current;
+          const now = Date.now();
+          if (now - g.nudgeAt > 800) recordHistory();
+          g.nudgeAt = now;
+          updateActiveBoard((b) => ({ ...b, nodes: nudgeWithFrames(b.nodes, arrow[0] * step, arrow[1] * step) }));
+          return;
+        }
         if (k === 'v' || k === 'escape') setActiveTool('select');
         else if (k === 'h') setActiveTool('pan');
         else if (k === 'p') setActiveTool('pen');
@@ -245,13 +343,69 @@ export default function HomePage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleRedo, handleUndo, selectedNode, updateActiveBoard]);
+  }, [handleRedo, handleUndo, presenting, recordHistory, selectedNode, updateActiveBoard]);
 
   const handleNodesChange: OnNodesChange<WhiteboardNode> = useCallback(
     (changes) => {
-      updateActiveBoard((b) => ({ ...b, nodes: changes.applyTo(b.nodes) }));
+      const g = gestureRef.current;
+      // Frames carry the items inside them: collect each dragged frame's members + new position.
+      const frameDrags: Array<{ id: string; pos: { x: number; y: number }; members: string[] }> = [];
+      for (const c of changes) {
+        if (c.type === 'position') {
+          const dragged = boardRef.current.nodes.find((n) => n.id === c.id);
+          if (dragged?.data.kind === 'frame' && c.position) {
+            if (c.dragging) {
+              if (!g.members[c.id]) g.members[c.id] = membersOfFrame(dragged, boardRef.current.nodes);
+              frameDrags.push({ id: c.id, pos: c.position, members: g.members[c.id] });
+            } else {
+              delete g.members[c.id];
+            }
+          }
+          if (c.dragging && !g.dragging) {
+            g.dragging = true;
+            recordHistory();
+          } else if (c.dragging === false) {
+            g.dragging = false;
+          }
+        } else if (c.type === 'dimensions') {
+          if (c.resizing && !g.resizing) {
+            g.resizing = true;
+            recordHistory();
+          } else if (c.resizing === false) {
+            g.resizing = false;
+          }
+        } else if (c.type === 'replace') {
+          // Inline text / color edits arrive as 'replace'; coalesce bursts per node.
+          const now = Date.now();
+          if (g.editId !== c.id || now - g.editAt > 1500) recordHistory();
+          g.editId = c.id;
+          g.editAt = now;
+        }
+      }
+      updateActiveBoard((b) => {
+        let nodes = b.nodes;
+        if (frameDrags.length > 0) {
+          const ownMoves = new Set(Array.from(changes).filter((c) => c.type === "position").map((c) => c.id));
+          const shift = new Map<string, { dx: number; dy: number }>();
+          for (const d of frameDrags) {
+            const frame = b.nodes.find((n) => n.id === d.id);
+            if (!frame) continue;
+            const dx = d.pos.x - frame.position.x;
+            const dy = d.pos.y - frame.position.y;
+            if (!dx && !dy) continue;
+            for (const m of d.members) if (!ownMoves.has(m)) shift.set(m, { dx, dy });
+          }
+          if (shift.size > 0) {
+            nodes = nodes.map((n) => {
+              const s = shift.get(n.id);
+              return s ? { ...n, position: { x: n.position.x + s.dx, y: n.position.y + s.dy } } : n;
+            });
+          }
+        }
+        return { ...b, nodes: changes.applyTo(nodes) };
+      });
     },
-    [updateActiveBoard]
+    [recordHistory, updateActiveBoard]
   );
 
   const handleEdgesChange: OnEdgesChange<WhiteboardEdge> = useCallback(
@@ -289,7 +443,7 @@ export default function HomePage() {
         data,
       };
       updateActiveBoard((b) => ({ ...b, nodes: [...b.nodes, newNode] }), true);
-      setSelectedNodeId(id);
+      setSelectedIds([id]);
       setActiveTool('select');
     },
     [activeBoard.nodes.length, activeShape, updateActiveBoard]
@@ -319,7 +473,7 @@ export default function HomePage() {
         }),
         true
       );
-      if (selectedNodeId === nodeId) setSelectedNodeId(null);
+      if (selectedNodeId === nodeId) setSelectedIds([]);
     },
     [selectedNodeId, updateActiveBoard]
   );
@@ -374,7 +528,7 @@ export default function HomePage() {
           body: JSON.stringify({
             message,
             nodes: activeBoard.nodes,
-            selectedNodeIds: selectedNodeId ? [selectedNodeId] : [],
+            selectedNodeIds: selectedIds,
             settings,
           }),
         });
@@ -406,7 +560,7 @@ export default function HomePage() {
         setIsThinking(false);
       }
     },
-    [activeBoard.nodes, selectedNodeId, settings, updateActiveBoard]
+    [activeBoard.nodes, selectedIds, settings, updateActiveBoard]
   );
 
   const handleNewBoardFromTemplate = useCallback((templateId: string) => {
@@ -415,7 +569,7 @@ export default function HomePage() {
     const created = { ...tpl.board(), id: `board-${Date.now()}`, updatedAt: Date.now() };
     setBoards((prev) => [...prev, created]);
     setActiveBoardId(created.id);
-    setSelectedNodeId(null);
+    setSelectedIds([]);
     setMessages([]);
     setHistory({ past: [], future: [] });
   }, []);
@@ -425,7 +579,7 @@ export default function HomePage() {
     const remaining = boards.filter((b) => b.id !== activeBoard.id);
     setBoards(remaining);
     setActiveBoardId(remaining[0].id);
-    setSelectedNodeId(null);
+    setSelectedIds([]);
     setMessages([]);
     setHistory({ past: [], future: [] });
   }, [activeBoard.id, boards]);
@@ -445,7 +599,7 @@ export default function HomePage() {
       const imported = parseImportedBoard(jsonText);
       setBoards((prev) => [...prev, imported]);
       setActiveBoardId(imported.id);
-      setSelectedNodeId(null);
+      setSelectedIds([]);
       setMessages([]);
       setBoardError(null);
       setHistory({ past: [], future: [] });
@@ -464,20 +618,25 @@ export default function HomePage() {
           onNodesChange={handleNodesChange}
           onEdgesChange={handleEdgesChange}
           onConnect={handleConnect}
-          onSelectNode={setSelectedNodeId}
+          onSelectionChange={setSelectedIds}
+          onAskAgent={handleAskAgent}
+          isThinking={isThinking}
           onPlaceNode={handleAddNodeAt}
           onAddStroke={handleAddStroke}
           onClearStrokes={handleClearStrokes}
           activeTool={activeTool}
           onChangeTool={setActiveTool}
           theme={theme}
+          presenting={presenting}
+          onExitPresentation={exitPresentation}
         />
+        {!presenting && (
         <TopToolbar
           boards={boards}
           activeBoard={activeBoard}
           onSelectBoard={(id) => {
             setActiveBoardId(id);
-            setSelectedNodeId(null);
+            setSelectedIds([]);
             setMessages([]);
             setHistory({ past: [], future: [] });
           }}
@@ -493,7 +652,10 @@ export default function HomePage() {
           onExportPng={handleExportPng}
           agentOpen={agentOpen}
           onToggleAgent={() => setAgentOpen((o) => !o)}
+          onPresent={startPresentation}
         />
+        )}
+        {!presenting && (
         <LeftPalette
           activeTool={activeTool}
           onChangeTool={setActiveTool}
@@ -504,7 +666,8 @@ export default function HomePage() {
           onUndo={handleUndo}
           onRedo={handleRedo}
         />
-        {boardError && (
+        )}
+        {!presenting && boardError && (
           <div className="absolute left-1/2 top-20 z-40 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-destructive/30 bg-card px-4 py-2 text-xs text-destructive shadow-lg">
             <span>{boardError}</span>
             <button type="button" onClick={() => setBoardError(null)} className="underline hover:no-underline">
@@ -513,7 +676,7 @@ export default function HomePage() {
           </div>
         )}
       </main>
-      {agentOpen && (
+      {agentOpen && !presenting && (
         <RightAgentPanel
           selectedNode={selectedNode}
           onUpdateNodeData={handleUpdateNodeData}
@@ -537,3 +700,5 @@ export default function HomePage() {
     </div>
   );
 }
+
+export default dynamic(() => Promise.resolve(HomeInner), { ssr: false });

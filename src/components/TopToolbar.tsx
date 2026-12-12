@@ -7,6 +7,7 @@ import {
   LayoutTemplate,
   Moon,
   PanelRight,
+  Play,
   Plus,
   Settings,
   Sparkles,
@@ -42,6 +43,7 @@ interface TopToolbarProps {
   onExportPng: () => void;
   agentOpen: boolean;
   onToggleAgent: () => void;
+  onPresent: () => void;
 }
 
 const card =
@@ -65,6 +67,7 @@ export function TopToolbar({
   onExportPng,
   agentOpen,
   onToggleAgent,
+  onPresent,
 }: TopToolbarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const providerLabel =
@@ -160,6 +163,15 @@ export function TopToolbar({
         </button>
         <button type="button" className={iconBtn} onClick={onOpenSettings} title="AI provider settings" aria-label="AI provider settings">
           <Settings className="h-[18px] w-[18px]" />
+        </button>
+        <button
+          type="button"
+          onClick={onPresent}
+          title="Present (frames become slides)"
+          className="flex h-9 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-foreground/80 transition-colors hover:bg-accent"
+        >
+          <Play className="h-4 w-4" />
+          <span className="hidden md:inline">Present</span>
         </button>
         <button
           type="button"
